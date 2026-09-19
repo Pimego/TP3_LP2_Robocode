@@ -62,28 +62,52 @@ public class RoboTeste extends AdvancedRobot {
         }
         //não atira no borderguard
         if (e.isSentryRobot()) {
-            return; 
+            return;
         }
 
-        double angulo = normalRelativeAngleDegrees(getHeading() + e.getBearing() - getGunHeading());
-        setTurnGunRight(angulo);
+        double abs = getHeading() + e.getBearing();
+        double giroCanhao = normalRelativeAngleDegrees(abs - getGunHeading());
+        double giroRadar = normalRelativeAngleDegrees(abs - getRadarHeading());
+        double dist = e.getDistance();
+        double rad = Math.toRadians(abs);
 
-        if (Math.abs(angulo) < 10 && getGunHeat() == 0) {
-            setFire(e.getDistance() < 200 ? 3 : 2);
+        // canhão
+        setTurnGunRight(giroCanhao);
+
+        // radar trava no alvo
+        double extra = Math.min(45, Math.toDegrees(Math.atan(36.0 / Math.max(dist, 1))));
+        setTurnRadarRight(giroRadar + (giroRadar >= 0 ? extra : -extra));
+
+        // movimento
+        double ex = getX() + dist * Math.sin(rad);
+        double ey = getY() + dist * Math.cos(rad);
+        if (dist > 130) {
+            irPara(ex - 100 * Math.sin(rad), ey - 100 * Math.cos(rad));
+        } else {
+            double t = Math.toRadians(abs + 90 * direcao);
+            if (irPara(getX() + 100 * Math.sin(t), getY() + 100 * Math.cos(t))) {
+                inverterDirecao(); 
+            }
+        }
+
+        // tiro
+        double potencia = dist < 150 ? 3 : 1.5;
+        if (getGunHeat() == 0 && Math.abs(giroCanhao) < 10 && getEnergy() > potencia) {
+            setFire(potencia);
         }
     }
 
     // quanodo atiram nele
     public void onHitByBullet(HitByBulletEvent e) {
         if (podeAtirar || !manobraAlisson) {
-            setBack(10);
+            inverterDirecao(); 
         }
     }
 
     // quando bate na parede
     public void onHitWall(HitWallEvent e) {
         if (podeAtirar || !manobraAlisson) {
-            setBack(20);
+            irParaCentro();
         }
     }
     //quandp bate em um robo
@@ -106,17 +130,47 @@ public class RoboTeste extends AdvancedRobot {
         podeAtirar = true;
         estrategia = new Atacar();
     }
+
+    public boolean naBorda() { //Evita a borda do boder guard
+        double b = getSentryBorderSize() + 20;
+        return getX() < b || getX() > getBattleFieldWidth() - b
+            || getY() < b || getY() > getBattleFieldHeight() - b;
+    }
+
+    public void irParaCentro() { //volta pro centro
+        irPara(getBattleFieldWidth() / 2, getBattleFieldHeight() / 2);
+    }
+
+
+
+    public boolean irPara(double x, double y) {
+        double m = getSentryBorderSize() + 30;
+        double cx = Math.max(m, Math.min(getBattleFieldWidth() - m, x));
+        double cy = Math.max(m, Math.min(getBattleFieldHeight() - m, y));
+
+        double dx = cx - getX(), dy = cy - getY();
+        double giro = normalRelativeAngleDegrees(Math.toDegrees(Math.atan2(dx, dy)) - getHeading());
+        int sentido = 1;
+        if (Math.abs(giro) > 90) {          // mais perto de ir de ré
+            giro = normalRelativeAngleDegrees(giro + 180);
+            sentido = -1;
+        }
+        setTurnRight(giro);
+        // se estiver muito desalinhado, freia para girar antes de correr
+        setAhead(Math.abs(giro) > 60 ? 0 : sentido * Math.hypot(dx, dy));
+        return cx != x || cy != y;
+    }
 }
 
 class Procurar implements Estrategia {
     @Override
     public void executar(RoboTeste robo) {
-        // Varre o mapa com o radar e anda em curva
-        robo.setTurnRadarRight(360);
-
-        robo.setTurnRight(30);
-        robo.setAhead(100 * robo.getDirecao());
-
+        robo.setTurnRadarRight(20); 
+        if (robo.naBorda()) {
+            robo.irParaCentro();
+        } else {
+            robo.setAhead(0);
+        }
         robo.execute();
     }
 }
@@ -124,14 +178,8 @@ class Procurar implements Estrategia {
 class Atacar implements Estrategia {
     @Override
     public void executar(RoboTeste robo) {
-
-        if (robo.getRadarTurnRemaining() == 0) {
-            robo.setTurnRadarRight(360);
-        }
-
-        if (robo.getDistanceRemaining() == 0) {
-            robo.inverterDirecao();
-            robo.setAhead(150 * robo.getDirecao());
+        if (robo.naBorda()) {
+            robo.irParaCentro();
         }
         robo.execute();
     }
