@@ -2,7 +2,7 @@
     "java.project.sourcePaths": [
         "src"
     ],
-    "java.project.outputPath": "bin",
+    "java.project.outputPath": "src",
     "java.project.referencedLibraries": [
         "C:/robocode/libs/robocode.jar"
     ],
