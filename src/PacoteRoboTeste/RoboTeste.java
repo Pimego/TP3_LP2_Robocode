@@ -60,6 +60,10 @@ public class RoboTeste extends AdvancedRobot {
         if (!manobraAlisson) {
             estrategia = new Atacar();
         }
+        //não atira no borderguard
+        if (e.isSentryRobot()) {
+            return; 
+        }
 
         double angulo = normalRelativeAngleDegrees(getHeading() + e.getBearing() - getGunHeading());
         setTurnGunRight(angulo);
@@ -80,6 +84,13 @@ public class RoboTeste extends AdvancedRobot {
     public void onHitWall(HitWallEvent e) {
         if (podeAtirar || !manobraAlisson) {
             setBack(20);
+        }
+    }
+    //quandp bate em um robo
+    public void onHitRobot(HitRobotEvent e) {
+        setBack(30);
+        if (manobraAlisson && !podeAtirar && estrategia instanceof LidarAlisson) {
+            ((LidarAlisson) estrategia).recalcular();
         }
     }
 
@@ -128,7 +139,7 @@ class Atacar implements Estrategia {
 
 class LidarAlisson implements Estrategia {
 
-    private static final double bordas = 50;
+    private static double bordas;
     //0 vai pra borda, 1 dá a volta, 2 vai pro meio, 3 pode atacar
     private int fase = 0;
     private final double altura, largura;
@@ -140,6 +151,7 @@ class LidarAlisson implements Estrategia {
     public LidarAlisson(RoboTeste robo) {
         altura = robo.getBattleFieldHeight();
         largura = robo.getBattleFieldWidth();
+        bordas = robo.getSentryBorderSize() + 50;
     }
 
     @Override
@@ -152,6 +164,10 @@ class LidarAlisson implements Estrategia {
             irAoCentro(robo);
         }
         robo.execute();
+    }
+
+    public void recalcular() {
+        andando = false;
     }
 
     private void irAteBorda(RoboTeste robo) {
