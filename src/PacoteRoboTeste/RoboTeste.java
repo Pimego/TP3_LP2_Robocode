@@ -10,34 +10,55 @@ import robocode.*;
  */
 public class RoboTeste extends AdvancedRobot
 {
+	private int ngmNaMira = 0;
+	private enum Estado { PROCURAR, ATACAR }
+    private Estado estado = Estado.PROCURAR;
+	private int direcao = 1;
 	/**
 	 * run: RoboTeste's default behavior
 	 */
 	public void run() {
-		// Initialization of the robot should be put here
+			// Canhão, radar e corpo giram de forma independente
+			setAdjustGunForRobotTurn(true);
+			setAdjustRadarForGunTurn(true);
+			setAdjustRadarForRobotTurn(true);
+			setColors(Color.red, Color.blue, Color.green);
 
-		// After trying out your robot, try uncommenting the import at the top,
-		// and the next line:
+			while (true) {
+				ngmNaMira++;
+				if (ngmNaMira > 10) {
+					estado = Estado.PROCURAR;
+				}
 
-		// setColors(Color.red,Color.blue,Color.green); // body,gun,radar
+				switch (estado) {
+					case PROCURAR:
+						// Varre o mapa com o radar e anda em curva
+						setTurnRadarRight(360);
+						setTurnRight(30);
+						setAhead(100 * direcao);
+						break;
 
-		// Robot main loop
-		while(true) {
-			// Replace the next 4 lines with any behavior you would like
-			ahead(100);
-			turnGunRight(360);
-			back(100);
-			ahead(100);
-			turnGunRight(360);
+					case ATACAR:
+						// Radar, canhão e movimento são tratados em onScannedRobot
+						if (getDistanceRemaining() == 0) {
+							direcao *= -1;
+							setAhead(150 * direcao);
+						}
+						break;
+				}
+				execute();
+			}
 		}
-	}
 
 	/**
 	 * onScannedRobot: What to do when you see another robot
 	 */
 	public void onScannedRobot(ScannedRobotEvent e) {
 		// Replace the next line with any behavior you would like
-		fire(1);
+		double angulo = getHeading() + e.getBearing() - getGunHeading();
+        turnGunRight(angulo);
+		fire(2);
+		turnGunRight(180);
 	}
 
 	/**
