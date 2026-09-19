@@ -3,16 +3,23 @@ package PacoteRoboTeste;
 import robocode.*;
 import java.awt.Color;
 
+import static robocode.util.Utils.normalRelativeAngleDegrees;
+
 interface Estrategia {
     void executar(RoboTeste robo);
 }
 
 public class RoboTeste extends AdvancedRobot {
 
+    private static final String alvo = "alisson";
+
     private int ngmNaMira = 0;
     private Estrategia estrategia;
     private int direcao = 1;
-    private LidarAlisson lidarAlisson;
+
+    private boolean manobraAlisson = false;
+
+    private boolean podeAtirar = false;
 
     public void run() {
 
@@ -21,48 +28,59 @@ public class RoboTeste extends AdvancedRobot {
         setAdjustRadarForRobotTurn(true);
         setColors(Color.red, Color.blue, Color.green);
 
-        lidarAlisson = new LidarAlisson(this);
-
         estrategia = new Procurar();
 
         while (true) {
             ngmNaMira++;
-            if (ngmNaMira > 10 && !(estrategia instanceof LidarAlisson)) {
+            if (!manobraAlisson && ngmNaMira > 10) {
                 estrategia = new Procurar();
             }
 
             estrategia.executar(this);
         }
     }
-
-    // quando acha um robo
+    //quando acha um robo
     public void onScannedRobot(ScannedRobotEvent e) {
         String nomeRobo = e.getName();
-        System.out.println(nomeRobo);
-        if (nomeRobo.equals("Crazy")) {
-            stop();
-            estrategia = lidarAlisson;
-        } else {
-            ngmNaMira = 0;
-            estrategia = new Atacar();
 
-            double angulo = getHeading() + e.getBearing() - getGunHeading();
-
-            turnGunRight(angulo);
-            fire(2);
-            turnGunRight(180);
+        //se ver o alisson
+        if (!manobraAlisson && nomeRobo.toLowerCase().contains(alvo.toLowerCase())) {
+            manobraAlisson = true;
+            estrategia = new LidarAlisson(this);
+            return;
         }
 
+        //enquanto ta fazendo a volta no campo
+        if (manobraAlisson && !podeAtirar) {
+            return;
+        }
+
+        //quado terminar a volta
+        ngmNaMira = 0;
+        if (!manobraAlisson) {
+            estrategia = new Atacar();
+        }
+
+        double angulo = normalRelativeAngleDegrees(getHeading() + e.getBearing() - getGunHeading());
+        setTurnGunRight(angulo);
+
+        if (Math.abs(angulo) < 10 && getGunHeat() == 0) {
+            setFire(e.getDistance() < 200 ? 3 : 2);
+        }
     }
 
     // quanodo atiram nele
     public void onHitByBullet(HitByBulletEvent e) {
-        back(10);
+        if (podeAtirar || !manobraAlisson) {
+            setBack(10);
+        }
     }
 
     // quando bate na parede
     public void onHitWall(HitWallEvent e) {
-        back(20);
+        if (podeAtirar || !manobraAlisson) {
+            setBack(20);
+        }
     }
 
     public int getDirecao() {
@@ -72,8 +90,12 @@ public class RoboTeste extends AdvancedRobot {
     public void inverterDirecao() {
         direcao *= -1;
     }
-}
 
+    public void liberarAtaque() {
+        podeAtirar = true;
+        estrategia = new Atacar();
+    }
+}
 
 class Procurar implements Estrategia {
     @Override
@@ -92,6 +114,10 @@ class Atacar implements Estrategia {
     @Override
     public void executar(RoboTeste robo) {
 
+        if (robo.getRadarTurnRemaining() == 0) {
+            robo.setTurnRadarRight(360);
+        }
+
         if (robo.getDistanceRemaining() == 0) {
             robo.inverterDirecao();
             robo.setAhead(150 * robo.getDirecao());
@@ -101,90 +127,149 @@ class Atacar implements Estrategia {
 }
 
 class LidarAlisson implements Estrategia {
-    double altura, largura;
-    Boolean chegouborda = false;
-    int bordaAtual;
+
+    private static final double bordas = 50;
+    //0 vai pra borda, 1 dá a volta, 2 vai pro meio, 3 pode atacar
+    private int fase = 0;
+    private final double altura, largura;
+    //0 cima, 1 direita, 2 baixo, 3 esquerda
+    private int bordaAtual;
+    private int trechosFeitos = 0;
+    private boolean andando = false;
 
     public LidarAlisson(RoboTeste robo) {
         altura = robo.getBattleFieldHeight();
         largura = robo.getBattleFieldWidth();
     }
 
-    private void irAteBorda(RoboTeste robo) {
-        double distanciaCima = altura - robo.getY();
-        double distanciaBaixo = robo.getY();
-        double distanciaDireita = largura - robo.getX();
-        double distanciaEsquerda = robo.getX();
-
-        double menor = Math.min(
-                Math.min(distanciaCima, distanciaBaixo),
-                Math.min(distanciaDireita, distanciaEsquerda));
-
-        if (menor == distanciaCima) {
-            bordaAtual = 0;
-            robo.setTurnRight(0 - robo.getHeading());
+    @Override
+    public void executar(RoboTeste robo) {
+        if (fase == 0) {
+            irAteBorda(robo);
+        } else if (fase == 1) {
+            darVolta(robo);
+        } else if (fase == 2) {
+            irAoCentro(robo);
         }
-
-        if (menor == distanciaDireita) {
-            bordaAtual = 1;
-            robo.setTurnRight(90 - robo.getHeading());
-        }
-
-        if (menor == distanciaBaixo) {
-            bordaAtual = 2;
-            robo.setTurnRight(180 - robo.getHeading());
-        }
-
-        if (menor == distanciaEsquerda) {
-            bordaAtual = 3;
-            robo.setTurnRight(270 - robo.getHeading());
-        }
-
-        robo.setAhead(menor);
         robo.execute();
+    }
 
-        if (robo.getX() <= 50 || robo.getX() >= largura - 50 || robo.getY() <= 50 || robo.getY() >= altura - 50) {
-            chegouborda = true;
+    private void irAteBorda(RoboTeste robo) {
+        if (!andando) {
+            double distanciaCima = altura - robo.getY();
+            double distanciaBaixo = robo.getY();
+            double distanciaDireita = largura - robo.getX();
+            double distanciaEsquerda = robo.getX();
+
+            double menor = Math.min(
+                    Math.min(distanciaCima, distanciaBaixo),
+                    Math.min(distanciaDireita, distanciaEsquerda));
+
+            double rumoDaParede;
+            if (menor == distanciaCima) {
+                bordaAtual = 0;
+                rumoDaParede = 0;
+            } else if (menor == distanciaDireita) {
+                bordaAtual = 1;
+                rumoDaParede = 90;
+            } else if (menor == distanciaBaixo) {
+                bordaAtual = 2;
+                rumoDaParede = 180;
+            } else {
+                bordaAtual = 3;
+                rumoDaParede = 270;
+            }
+
+            if (!alinhar(robo, rumoDaParede)) {
+                return;
+            }
+
+            robo.setAhead(Math.max(0, menor - bordas));
+            andando = true;
+
+        } else if (robo.getDistanceRemaining() == 0) {
+            andando = false;
+            fase = 1;
         }
     }
 
     private void darVolta(RoboTeste robo) {
+        if (!andando) {
+            if (!alinhar(robo, rumoDoTrecho(bordaAtual))) {
+                return;
+            }
 
-        double posx = robo.getX();
-        double posy = robo.getY();
+            robo.setAhead(distanciaAteOCanto(robo));
+            andando = true;
 
+        } else if (robo.getDistanceRemaining() == 0) {
+            andando = false;
+            trechosFeitos++;
+            bordaAtual = (bordaAtual + 1) % 4;
+
+            if (trechosFeitos >= 4) { 
+                fase = 2;
+            }
+        }
+    }
+
+    private void irAoCentro(RoboTeste robo) {
+        if (!andando) {
+            double dx = (largura / 2) - robo.getX();
+            double dy = (altura / 2) - robo.getY();
+
+            double rumo = Math.toDegrees(Math.atan2(dx, dy));
+            if (!alinhar(robo, rumo)) {
+                return;
+            }
+
+            robo.setAhead(Math.hypot(dx, dy));
+            andando = true;
+
+        } else if (robo.getDistanceRemaining() == 0) {
+            fase = 3;
+            robo.liberarAtaque(); 
+        }
+    }
+
+    //faz ele girar alinhado sem fazer curva
+    private boolean alinhar(RoboTeste robo, double rumo) {
+        double giro = normalRelativeAngleDegrees(rumo - robo.getHeading());
+        if (Math.abs(giro) < 1) {
+            return true;
+        }
+        robo.setTurnRight(giro);
+        return false;
+    }
+
+    private double rumoDoTrecho(int borda) {
+        if (borda == 0) {
+            //vai pra direita
+            return 90;  
+        }
+        if (borda == 1){
+            //desce
+            return 180;  
+        } 
+        if (borda == 2){
+            // esquerda
+            return 270;
+        }
+        // sobe
+        return 0;                    
+    }
+
+    private double distanciaAteOCanto(RoboTeste robo) {
+        double d;
         if (bordaAtual == 0) {
-            robo.setTurnRight(90 - robo.getHeading());
-            robo.setAhead(largura - posx);
-            bordaAtual = 1;
-
+            d = (largura - bordas) - robo.getX();
         } else if (bordaAtual == 1) {
-            robo.setTurnRight(180 - robo.getHeading());
-            robo.setAhead(posy);
-            bordaAtual = 2;
-
+            d = robo.getY() - bordas;
         } else if (bordaAtual == 2) {
-            robo.setTurnRight(270 - robo.getHeading());
-            robo.setAhead(posx);
-            bordaAtual = 3;
-
-        } else if (bordaAtual == 3) {
-            robo.setTurnRight(360 - robo.getHeading());
-            robo.setAhead(altura - posy);
-            bordaAtual = 0;
-        }
-        
-        robo.execute();
-    }
-
-    @Override
-    public void executar(RoboTeste robo) {
-        if (!chegouborda) {
-            irAteBorda(robo);
+            d = robo.getX() - bordas;
         } else {
-            darVolta(robo);
+            d = (altura - bordas) - robo.getY();
         }
-
+        return Math.max(0, d);
     }
-
 }
