@@ -41,20 +41,20 @@ public class RoboTeste extends AdvancedRobot {
     }
     //quando acha um robo
     public void onScannedRobot(ScannedRobotEvent e) {
-        String nomeRobo = e.getName();
-
+       String nomeRobo = e.getName();
+ 
         //se ver o alisson
         if (!manobraAlisson && nomeRobo.toLowerCase().contains(alvo.toLowerCase())) {
             manobraAlisson = true;
             estrategia = new LidarAlisson(this);
             return;
         }
-
+ 
         //enquanto ta fazendo a volta no campo
         if (manobraAlisson && !podeAtirar) {
             return;
         }
-
+ 
         //quado terminar a volta
         ngmNaMira = 0;
         if (!manobraAlisson) {
@@ -64,32 +64,28 @@ public class RoboTeste extends AdvancedRobot {
         if (e.isSentryRobot()) {
             return;
         }
-
+ 
         double abs = getHeading() + e.getBearing();
         double giroCanhao = normalRelativeAngleDegrees(abs - getGunHeading());
         double giroRadar = normalRelativeAngleDegrees(abs - getRadarHeading());
         double dist = e.getDistance();
         double rad = Math.toRadians(abs);
-
+ 
         // canhão
         setTurnGunRight(giroCanhao);
-
+ 
         // radar trava no alvo
         double extra = Math.min(45, Math.toDegrees(Math.atan(36.0 / Math.max(dist, 1))));
         setTurnRadarRight(giroRadar + (giroRadar >= 0 ? extra : -extra));
-
-        // movimento
+ 
         double ex = getX() + dist * Math.sin(rad);
         double ey = getY() + dist * Math.cos(rad);
-        if (dist > 130) {
-            irPara(ex - 100 * Math.sin(rad), ey - 100 * Math.cos(rad));
-        } else {
-            double t = Math.toRadians(abs + 90 * direcao);
-            if (irPara(getX() + 100 * Math.sin(t), getY() + 100 * Math.cos(t))) {
-                inverterDirecao(); 
-            }
-        }
-
+        double perp = rad + Math.PI / 2;
+        double desvio = 30 * direcao;
+        double tx = ex + desvio * Math.sin(perp);
+        double ty = ey + desvio * Math.cos(perp);
+        irPara(tx, ty);
+ 
         // tiro
         double potencia = dist < 150 ? 3 : 1.5;
         if (getGunHeat() == 0 && Math.abs(giroCanhao) < 10 && getEnergy() > potencia) {
@@ -102,6 +98,7 @@ public class RoboTeste extends AdvancedRobot {
         if (podeAtirar || !manobraAlisson) {
             inverterDirecao(); 
         }
+        
     }
 
     // quando bate na parede
@@ -178,6 +175,9 @@ class Procurar implements Estrategia {
 class Atacar implements Estrategia {
     @Override
     public void executar(RoboTeste robo) {
+        if(robo.getRadarTurnRemaining()==0){
+            robo.setTurnRadarRight(360);
+        }
         if (robo.naBorda()) {
             robo.irParaCentro();
         }
