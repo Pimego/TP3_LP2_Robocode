@@ -1,17 +1,16 @@
-package PacoteRoboTeste;
-
+package g4;
 import robocode.*;
 import java.awt.Color;
 
 import static robocode.util.Utils.normalRelativeAngleDegrees;
 
 interface Estrategia {
-    void executar(RoboTeste robo);
+    void executar(BoomBoomBate robo);
 }
 
 class Procurar implements Estrategia {
     @Override
-    public void executar(RoboTeste robo) {
+    public void executar(BoomBoomBate robo) {
         robo.setTurnRadarRight(20);
 
         if (robo.naBorda()) {
@@ -32,7 +31,7 @@ class Atacar implements Estrategia {
     }
 
     @Override
-    public void executar(RoboTeste robo) {
+    public void executar(BoomBoomBate robo) {
         if (robo.getRadarTurnRemaining() == 0) {
             robo.setTurnRadarRight(360);
         }
@@ -67,47 +66,65 @@ class Atacar implements Estrategia {
         if (robo.getGunHeat() == 0 && Math.abs(giroCanhao) < 10 && robo.getEnergy() > potencia) {
             robo.setFire(potencia);
         }
-        
+
         robo.execute();
     }
 }
 
 class LidarAlisson implements Estrategia {
 
-    private final double bordas;
-    private int fase = 0;
+    enum FaseEstrategia {
+        IR_PARA_BORDA,
+        DAR_VOLTA,
+        IR_PARA_CENTRO
+    }
+
+    enum Borda {
+        CIMA(0),
+        DIREITA(90),
+        BAIXO(180),
+        ESQUERDA(270);
+
+        private final double rumo;
+
+        Borda(double rumo) {
+            this.rumo = rumo;
+        }
+
+        public double getRumo() {
+            return rumo;
+        }
+    }
+
     private final double altura, largura;
-    // 0 cima, 1 direita, 2 baixo, 3 esquerda
-    private int bordaAtual;
-    // 0 vai pra borda, 1 dá a volta, 2 vai pro meio
-    private int trechosFeitos = 0;
+    private final double bordas;
+
+    private FaseEstrategia fase = FaseEstrategia.IR_PARA_BORDA;
+    private Borda paredeAtual;
+
+    private int numParedesAndadas = 0;
     private boolean andando = false;
 
-    public LidarAlisson(RoboTeste robo) {
+    public LidarAlisson(BoomBoomBate robo) {
         altura = robo.getBattleFieldHeight();
         largura = robo.getBattleFieldWidth();
         bordas = robo.getSentryBorderSize() + 20;
     }
 
     @Override
-    public void executar(RoboTeste robo) {
-        
+    public void executar(BoomBoomBate robo) {
 
-        if (fase == 0) {
+        if (fase == FaseEstrategia.IR_PARA_BORDA) {
             irAteBorda(robo);
-        } else if (fase == 1) {
+        } else if (fase == FaseEstrategia.DAR_VOLTA) {
             darVolta(robo);
-        } else if (fase == 2) {
+        } else if (fase == FaseEstrategia.IR_PARA_CENTRO) {
             irAoCentro(robo);
         }
         robo.execute();
     }
 
-    public void recalcular() {
-        andando = false;
-    }
-
-    private void irAteBorda(RoboTeste robo) {
+    private void irAteBorda(BoomBoomBate robo) {
         if (!andando) {
             double distanciaCima = altura - robo.getY();
             double distanciaBaixo = robo.getY();
@@ -118,22 +135,17 @@ class LidarAlisson implements Estrategia {
                     Math.min(distanciaCima, distanciaBaixo),
                     Math.min(distanciaDireita, distanciaEsquerda));
 
-            double rumoDaParede;
             if (menor == distanciaCima) {
-                bordaAtual = 0;
-                rumoDaParede = 0;
+                paredeAtual = Borda.CIMA;
             } else if (menor == distanciaDireita) {
-                bordaAtual = 1;
-                rumoDaParede = 90;
+                paredeAtual = Borda.DIREITA;
             } else if (menor == distanciaBaixo) {
-                bordaAtual = 2;
-                rumoDaParede = 180;
+                paredeAtual = Borda.BAIXO;
             } else {
-                bordaAtual = 3;
-                rumoDaParede = 270;
+                paredeAtual = Borda.ESQUERDA;
             }
 
-            if (!alinhar(robo, rumoDaParede)) {
+            if (!alinhar(robo, paredeAtual.getRumo())) {
                 return;
             }
 
@@ -142,13 +154,13 @@ class LidarAlisson implements Estrategia {
 
         } else if (robo.getDistanceRemaining() == 0) {
             andando = false;
-            fase = 1;
+            fase = FaseEstrategia.DAR_VOLTA;
         }
     }
 
-    private void darVolta(RoboTeste robo) {
+    private void darVolta(BoomBoomBate robo) {
         if (!andando) {
-            if (!alinhar(robo, rumoDoTrecho(bordaAtual))) {
+            if (!alinhar(robo, rumoDoTrecho(paredeAtual))) {
                 return;
             }
 
@@ -157,28 +169,44 @@ class LidarAlisson implements Estrategia {
 
         } else if (robo.getDistanceRemaining() == 0) {
             andando = false;
-            trechosFeitos++;
-            bordaAtual = (bordaAtual + 1) % 4;
+            numParedesAndadas++;
+            paredeAtual = proximaBorda(paredeAtual);
 
-            if (trechosFeitos >= 4) {
-                fase = 2;
+            if (numParedesAndadas >= 4) {
+                fase = FaseEstrategia.IR_PARA_CENTRO;
             }
         }
     }
 
-    private void irAoCentro(RoboTeste robo) {
+    private void irAoCentro(BoomBoomBate robo) {
         if (!andando) {
             robo.irParaCentro();
             andando = true;
         } else if (robo.getDistanceRemaining() == 0) {
-            robo.setPodeAtirar(true);
-            robo.setManobraAlisson(false);
-            robo.setEstrategia(new Procurar());
+            robo.finalizarAlisson();
         }
     }
 
-    // faz ele girar 
-    private boolean alinhar(RoboTeste robo, double rumo) {
+    public void recalcular() {
+        andando = false;
+    }
+
+    private Borda proximaBorda(Borda borda) {
+        switch (borda) {
+            case CIMA:
+                return Borda.DIREITA;
+            case DIREITA:
+                return Borda.BAIXO;
+            case BAIXO:
+                return Borda.ESQUERDA;
+            case ESQUERDA:
+                return Borda.CIMA;
+        }
+
+        return Borda.CIMA;
+    }
+
+    private boolean alinhar(BoomBoomBate robo, double rumo) {
         double giro = normalRelativeAngleDegrees(rumo - robo.getHeading());
         if (Math.abs(giro) < 1) {
             return true;
@@ -187,30 +215,29 @@ class LidarAlisson implements Estrategia {
         return false;
     }
 
-    private double rumoDoTrecho(int borda) {
-        if (borda == 0) {
-            // vai pra direita
+    private double rumoDoTrecho(Borda borda) {
+        if (borda == Borda.CIMA) {
             return 90;
         }
-        if (borda == 1) {
-            // desce
+
+        if (borda == Borda.DIREITA) {
             return 180;
         }
-        if (borda == 2) {
-            // esquerda
+
+        if (borda == Borda.BAIXO) {
             return 270;
         }
-        // sobe
+
         return 0;
     }
 
-    private double distanciaAteOCanto(RoboTeste robo) {
+    private double distanciaAteOCanto(BoomBoomBate robo) {
         double d;
-        if (bordaAtual == 0) {
+        if (paredeAtual == Borda.CIMA) {
             d = (largura - bordas) - robo.getX();
-        } else if (bordaAtual == 1) {
+        } else if (paredeAtual == Borda.DIREITA) {
             d = robo.getY() - bordas;
-        } else if (bordaAtual == 2) {
+        } else if (paredeAtual == Borda.BAIXO) {
             d = robo.getX() - bordas;
         } else {
             d = (altura - bordas) - robo.getY();
@@ -219,27 +246,34 @@ class LidarAlisson implements Estrategia {
     }
 }
 
-public class RoboTeste extends AdvancedRobot {
+public class BoomBoomBate extends AdvancedRobot {
+
+    enum EstadoRobo {
+        PROCURANDO,
+        ATACANDO,
+        FAZENDO_ALISSON
+    }
 
     private int ngmNaMira = 0;
     private Estrategia estrategia;
     private int direcao = 1;
-    private boolean manobraAlisson = false;
     private boolean alissonIdentificado = false;
     private boolean podeAtirar = false;
+    private EstadoRobo estado = EstadoRobo.PROCURANDO;
 
     public void run() {
 
         setAdjustGunForRobotTurn(true);
         setAdjustRadarForGunTurn(true);
         setAdjustRadarForRobotTurn(true);
-        setColors(Color.red, Color.blue, Color.green);
+        setColors(Color.pink, Color.blue, Color.red);
 
         estrategia = new Procurar();
 
         while (true) {
             ngmNaMira++;
-            if (!manobraAlisson && ngmNaMira > 10) {
+            if (estado != EstadoRobo.FAZENDO_ALISSON && ngmNaMira > 10) {
+                estado = EstadoRobo.PROCURANDO;
                 estrategia = new Procurar();
             }
 
@@ -254,17 +288,17 @@ public class RoboTeste extends AdvancedRobot {
         // se ver o alisson
         if (!alissonIdentificado && nomeRobo.toLowerCase().contains("alisson")) {
             alissonIdentificado = true;
-            manobraAlisson = true;
+            estado = EstadoRobo.FAZENDO_ALISSON;
             estrategia = new LidarAlisson(this);
             return;
         }
 
         // enquanto ta fazendo a volta no campo
-        if (manobraAlisson && !podeAtirar) {
+        if (estado == EstadoRobo.FAZENDO_ALISSON && !podeAtirar) {
             return;
         }
 
-        // não atira no borderguard
+        // não atira no borderguardS
         if (e.isSentryRobot()) {
             return;
         }
@@ -272,14 +306,15 @@ public class RoboTeste extends AdvancedRobot {
         // quado terminar a volta
         ngmNaMira = 0;
 
-        if (!manobraAlisson) {
+        if (estado != EstadoRobo.FAZENDO_ALISSON) {
+            estado = EstadoRobo.ATACANDO;
             estrategia = new Atacar(e);
         }
     }
 
     // quanodo atiram nele
     public void onHitByBullet(HitByBulletEvent e) {
-        if (podeAtirar || !manobraAlisson) {
+        if (podeAtirar || estado != EstadoRobo.FAZENDO_ALISSON) {
             inverterDirecao();
         }
 
@@ -287,7 +322,7 @@ public class RoboTeste extends AdvancedRobot {
 
     // quando bate na parede
     public void onHitWall(HitWallEvent e) {
-        if (podeAtirar || !manobraAlisson) {
+        if (podeAtirar || estado != EstadoRobo.FAZENDO_ALISSON) {
             irParaCentro();
         }
     }
@@ -295,52 +330,50 @@ public class RoboTeste extends AdvancedRobot {
     // quandp bate em um robo
     public void onHitRobot(HitRobotEvent e) {
         setBack(30);
-        if (manobraAlisson && estrategia instanceof LidarAlisson) {
+
+        if (estado == EstadoRobo.FAZENDO_ALISSON && estrategia instanceof LidarAlisson) {
             LidarAlisson lidar = (LidarAlisson) estrategia;
             lidar.recalcular();
         }
     }
 
-
-
-    public boolean naBorda() { // Evita a borda do boder guard
+    public boolean naBorda() {
         double b = getSentryBorderSize() + 20;
 
-        if(getX() < b || getX() > getBattleFieldWidth() - b || getY() < b || getY() > getBattleFieldHeight() - b){
+        if (getX() < b || getX() > getBattleFieldWidth() - b || getY() < b || getY() > getBattleFieldHeight() - b) {
             return true;
         }
         return false;
     }
 
-    public void irParaCentro() { // volta pro centro
+    public void irParaCentro() {
         irPara(getBattleFieldWidth() / 2, getBattleFieldHeight() / 2);
     }
 
     public void irPara(double x, double y) {
-    
+
         double dx = x - getX();
         double dy = y - getY();
 
         double giro = normalRelativeAngleDegrees(Math.toDegrees(Math.atan2(dx, dy)) - getHeading());
-        
+
         setTurnRight(giro);
         setAhead(Math.hypot(dx, dy));
     }
 
-    //get e set
+    public void finalizarAlisson() {
+        podeAtirar = true;
+        estado = EstadoRobo.PROCURANDO;
+        estrategia = new Procurar();
+    }
+
+    // get e set
     public int getDirecao() {
         return direcao;
     }
+
     public void inverterDirecao() {
         direcao *= -1;
     }
-    public void setEstrategia(Estrategia estrategia) {
-        this.estrategia = estrategia;
-    }
-    public void setManobraAlisson(boolean manobraAlisson) {
-        this.manobraAlisson = manobraAlisson;
-    }
-    public void setPodeAtirar(boolean podeAtirar) {
-        this.podeAtirar = podeAtirar;
-    }
+
 }
